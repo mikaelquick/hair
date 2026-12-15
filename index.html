@@ -2,11 +2,15 @@
 <html lang="sv">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1a1b15">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>⠀</title>
 <style>
-  html,body{margin:0;height:100%;background:#1a1b15;overflow:hidden}
-  canvas{display:block;image-rendering:auto;width:100vw;height:100vh;touch-action:none;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;height:100%;background:#1a1b15;overflow:hidden;overscroll-behavior:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  canvas{display:block;image-rendering:auto;position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
 </style>
 </head>
 <body>
@@ -17,13 +21,21 @@ const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const VW = 1000, VH = 800, FLOOR = 768;
 const NECK = { x: 500, y: 392 };
 let W, H, DPR, S, OX, OY;
+const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+let VL = 0, VR = VW;
 function resize() {
-  DPR = Math.min(3, window.devicePixelRatio || 1);
+  DPR = Math.min(TOUCH ? 2 : 3, window.devicePixelRatio || 1);
   W = innerWidth; H = innerHeight;
-  cv.width = W * DPR; cv.height = H * DPR;
-  S = Math.min(W / VW, H / VH);
-  OX = (W - VW * S) / 2; OY = (H - VH * S) / 2;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  // on narrow/portrait screens, zoom in on the character instead of shrinking the whole scene
+  const viewW = Math.max(560, Math.min(VW, VH * W / H));
+  S = Math.min(W / viewW, H / VH);
+  OX = W / 2 - 500 * S;
+  OY = (H - VH * S) / 2;
+  if (H > W) OY = Math.min((H - VH * S) * 0.62, H - VH * S); // portrait: push scene a bit down, leave sky above
+  VL = Math.max(0, -OX / S); VR = Math.min(VW, (W - OX) / S);
 }
+addEventListener('orientationchange', () => setTimeout(resize, 200));
 addEventListener('resize', resize); resize();
 
 // ---------- helpers ----------
@@ -245,6 +257,9 @@ addEventListener('keydown', e => { if (e.code === 'Space' || e.key === ' ') { e.
 addEventListener('keyup', e => { if (e.code === 'Space' || e.key === ' ') { e.preventDefault(); spaceDown = false; } });
 addEventListener('blur', () => spaceDown = false);
 cv.addEventListener('pointerdown', e => { e.preventDefault(); spaceDown = true; initAudio(); });
+addEventListener('touchend', () => { spaceDown = false; initAudio(); }, { passive: true });
+addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+document.addEventListener('visibilitychange', () => { spaceDown = false; if (AC) document.hidden ? AC.suspend() : AC.resume(); });
 addEventListener('pointerup', () => spaceDown = false);
 addEventListener('pointercancel', () => spaceDown = false);
 cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -775,7 +790,7 @@ function drawFloor() {
 function drawTally() {
   ctx.strokeStyle = 'rgba(22,22,15,0.85)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   for (let i = 0; i < totalRips; i++) {
-    const gi = Math.floor(i / 5), k = i % 5, row = Math.floor(gi / 8), col = gi % 8, bx = 40 + col * 58, by = 150 + row * 56;
+    const gi = Math.floor(i / 5), k = i % 5, row = Math.floor(gi / 8), col = gi % 8, bx = VL + 30 + col * 58, by = 150 + row * 56;
     ctx.beginPath();
     if (k < 4) { const x = bx + k * 10; ctx.moveTo(x + hj(i * 7) * 1.5, by + hj(i * 7 + 1) * 1.5); ctx.lineTo(x + 3 + hj(i * 7 + 2) * 1.5, by + 38 + hj(i * 7 + 3) * 1.5); }
     else { ctx.moveTo(bx - 7, by + 30); ctx.lineTo(bx + 40, by + 6); }
@@ -784,7 +799,16 @@ function drawTally() {
 }
 function drawHint() {
   if (!hintOn) return;
-  const press = Math.sin(T * 5) > 0.3 ? 5 : 0, x = 800, y = 750;
+  const press = Math.sin(T * 5) > 0.3 ? 5 : 0;
+  if (TOUCH) { // finger tapping the screen, with a pulsing ring
+    const x = Math.min(800, VR - 80), y = 745, ph = (T * 1.2) % 1;
+    ctx.strokeStyle = `rgba(230,228,210,${1 - ph})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(x, y + 12, 14 + ph * 40, (14 + ph * 40) * 0.35, 0, 0, 7); ctx.stroke();
+    drawBlob(x, y + 12, 12, 4, 1130, '#d9d6c2', INK, 2, 1);
+    drawFinger(x + 2, y - 70 + press * 2, Math.PI / 2 + 0.05, [28, 22, 18], 0.02, 1150, 8);
+    return;
+  }
+  const x = Math.min(800, VR - 125), y = 750;
   const rr = (cx, cy, w, h) => { const p = []; for (let i = 0; i < 20; i++) { const t = i / 20 * Math.PI * 2, c = Math.cos(t), s = Math.sin(t); p.push([cx + Math.sign(c) * Math.pow(Math.abs(c), 0.25) * w / 2, cy + Math.sign(s) * Math.pow(Math.abs(s), 0.25) * h / 2]); } return p; };
   scrib(rr(x, y + 6, 190, 34), 1100, 1.2, true); ctx.fillStyle = '#1b1c15'; ctx.fill();
   scrib(rr(x, y + press, 190, 34), 1120, 1.5, true); ctx.fillStyle = '#d9d6c2'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
